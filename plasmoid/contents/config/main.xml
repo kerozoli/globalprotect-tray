@@ -15,8 +15,8 @@
       <default>15</default>
     </entry>
     <entry name="connectTimeout" type="Int">
-      <label>Seconds before a connect attempt, or a status stuck on Connecting, is treated as stale and reset</label>
-      <default>120</default>
+      <label>Seconds before a connect attempt, or a status stuck on Connecting / Retrieving configuration, is treated as stale and reset</label>
+      <default>180</default>
     </entry>
     <entry name="connectInTerminal" type="Bool">
       <label>Run connect in a terminal so interactive authentication prompts work</label>

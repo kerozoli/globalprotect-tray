@@ -8,7 +8,10 @@ PlasmoidItem {
 
     readonly property string statusCommand: "globalprotect show --status"
     readonly property string safePortal: String(portal).replace(/[^A-Za-z0-9._:\/-]/g, "")
-    readonly property string connectCommand: "globalprotect connect --portal " + safePortal
+    readonly property string innerConnectCommand: "globalprotect connect --portal " + safePortal
+    // The client expects ~/GP_HTML to exist before it writes the SAML page and
+    // fails with "User authentication failed" if the directory is missing.
+    readonly property string connectCommand: "sh -c 'mkdir -p $HOME/GP_HTML && exec " + innerConnectCommand + "'"
     readonly property string disconnectCommand: "globalprotect disconnect"
     readonly property string killCommand: "pkill -x globalprotect"
 
@@ -17,13 +20,14 @@ PlasmoidItem {
         return configured.length > 0 ? configured : "vpn.epam.com"
     }
     readonly property int pollSeconds: Math.max(5, Number(Plasmoid.configuration.pollInterval) || 15)
-    readonly property int connectTimeoutSeconds: Math.max(15, Number(Plasmoid.configuration.connectTimeout) || 120)
+    readonly property int connectTimeoutSeconds: Math.max(15, Number(Plasmoid.configuration.connectTimeout) || 180)
 
     property string state: "unknown"
     property string statusText: i18n("Checking status…")
     property bool busy: false
     property bool statusInFlight: false
     property bool terminalPending: false
+    property bool terminalAttemptActive: false
     property string lastError: ""
     property string watchdogAction: ""
     property string cleanupStage: ""
@@ -31,7 +35,7 @@ PlasmoidItem {
     property string terminalCommandInFlight: ""
     property var ignoredCommands: []
 
-    readonly property bool connectAttemptActive: busy && watchdogAction === "connect"
+    readonly property bool connectAttemptActive: terminalAttemptActive || (busy && watchdogAction === "connect")
     readonly property bool staleConnectionDetected: {
         const text = (statusText + " " + lastError).toLowerCase()
         return text.indexOf("already established") !== -1
@@ -50,6 +54,18 @@ PlasmoidItem {
         default:
             return i18n("Unknown")
         }
+    }
+
+    readonly property string detailText: {
+        var text = String(statusText || "").trim()
+        const prefix = "GlobalProtect status:"
+        if (text.toLowerCase().indexOf(prefix.toLowerCase()) === 0) {
+            text = text.substring(prefix.length).trim()
+        }
+        if (text === stateLabel) {
+            return ""
+        }
+        return text
     }
 
     function resolveIcon(candidate, fallback) {
@@ -143,7 +159,8 @@ PlasmoidItem {
         }
         if (lowered.indexOf("connecting") !== -1
                 || lowered.indexOf("reconnecting") !== -1
-                || lowered.indexOf("authenticating") !== -1) {
+                || lowered.indexOf("authenticating") !== -1
+                || lowered.indexOf("retrieving configuration") !== -1) {
             return { state: "connecting", text: text }
         }
         if (lowered.indexOf("connected") !== -1) {
@@ -162,7 +179,7 @@ PlasmoidItem {
     }
 
     function connectVpn() {
-        if (busy || cleanupStage !== "") {
+        if (busy || cleanupStage !== "" || terminalAttemptActive) {
             return
         }
         lastError = ""
@@ -171,14 +188,17 @@ PlasmoidItem {
 
         if (Plasmoid.configuration.connectInTerminal) {
             const terminal = String(Plasmoid.configuration.terminalCommand || "konsole --hold -e").trim()
-            const command = terminal + " globalprotect connect --portal " + safePortal
+            const command = terminal + " " + connectCommand
             forgetCommand(command)
             terminalCommandInFlight = command
             terminalPending = true
+            terminalAttemptActive = true
             busy = true
             statusText = i18n("Waiting for authentication…")
             runOnce(command)
             busy = false
+            terminalWatchdog.interval = connectTimeoutSeconds * 1000
+            terminalWatchdog.start()
             actionRefresh.interval = 2000
             actionRefresh.start()
             return
@@ -198,9 +218,15 @@ PlasmoidItem {
         if (busy || cleanupStage !== "") {
             return
         }
+        if (terminalAttemptActive) {
+            startCleanup()
+            return
+        }
         lastError = ""
         terminalPending = false
+        terminalAttemptActive = false
         terminalCommandInFlight = ""
+        terminalWatchdog.stop()
         abandonedCommand = ""
         forgetCommand(disconnectCommand)
         busy = true
@@ -221,10 +247,12 @@ PlasmoidItem {
         }
         abandonedCommand = ""
         terminalPending = false
+        terminalAttemptActive = false
         terminalCommandInFlight = ""
         watchdogAction = ""
         actionWatchdog.stop()
         connectingWatchdog.stop()
+        terminalWatchdog.stop()
         cleanupStage = "kill"
         busy = true
         lastError = i18n("Connect timed out. Stopping the stale connect attempt…")
@@ -236,6 +264,8 @@ PlasmoidItem {
     function finishCleanup() {
         cleanupStepTimer.stop()
         connectingWatchdog.stop()
+        terminalWatchdog.stop()
+        terminalAttemptActive = false
         cleanupStage = ""
         abandonedCommand = ""
         watchdogAction = ""
@@ -266,6 +296,16 @@ PlasmoidItem {
             const parsed = parseStatus(output)
             state = parsed.state
             statusText = parsed.text
+            if (terminalAttemptActive) {
+                if (state === "connected") {
+                    terminalAttemptActive = false
+                    terminalPending = false
+                    terminalCommandInFlight = ""
+                    terminalWatchdog.stop()
+                } else if (state !== "connecting") {
+                    statusText = i18n("Waiting for the VPN to come up…")
+                }
+            }
             if (state === "connecting") {
                 if (cleanupStage === "" && !connectingWatchdog.running) {
                     connectingWatchdog.interval = connectTimeoutSeconds * 1000
@@ -296,6 +336,10 @@ PlasmoidItem {
         const wasTerminal = terminalPending
         terminalPending = false
         terminalCommandInFlight = ""
+        if (wasTerminal) {
+            terminalAttemptActive = false
+            terminalWatchdog.stop()
+        }
         busy = false
         const stale = sourceName !== disconnectCommand && /already (established|in use)/i.test(output)
 
@@ -402,6 +446,18 @@ PlasmoidItem {
         repeat: false
         onTriggered: {
             if (root.state !== "connecting" || root.cleanupStage !== "") {
+                return
+            }
+            root.startCleanup()
+        }
+    }
+
+    Timer {
+        id: terminalWatchdog
+        interval: 120000
+        repeat: false
+        onTriggered: {
+            if (!root.terminalAttemptActive || root.cleanupStage !== "") {
                 return
             }
             root.startCleanup()

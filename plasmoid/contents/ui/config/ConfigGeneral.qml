@@ -60,7 +60,7 @@ KCM.SimpleKCM {
         }
 
         PlasmaComponents.Label {
-            text: i18n("If a connect attempt or the Connecting status lasts longer than this, the widget kills the stale globalprotect process and resets the connection.")
+            text: i18n("If a connect attempt, or the Connecting / Retrieving configuration status, lasts longer than this, the widget kills the stale globalprotect process and resets the connection.")
             font: Kirigami.Theme.smallFont
             opacity: 0.8
             wrapMode: Text.WordWrap

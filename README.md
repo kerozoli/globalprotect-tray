@@ -67,9 +67,11 @@ settings button in the popup):
   bundled icon
 
 When a status check reports an “already established … by the same user or
-another user” error, or connecting keeps hanging, the popup shows a
-**Clean up stale connection** / **Cancel connection attempt** button that
-runs the same kill-and-disconnect reset.
+another user” error, or the status stays on `Connecting` / `Retrieving
+configuration...`, the popup shows a **Clean up stale connection** / **Cancel
+connection attempt** button that runs the same kill-and-disconnect reset.
+Long status/error text is shortened in the popup so it cannot break the
+layout; the full text is available in the tooltip and logs.
 
 The widget's configuration is stored by Plasma in the applet configuration,
 not in the JSON file used by the optional tray app.
@@ -176,8 +178,12 @@ prompts cannot be answered by a silent background command, so enable **Run
 connect in a terminal** (widget) or `connect_in_terminal` (tray app) and set
 the terminal command, for example `konsole --hold -e`. The hold flag keeps
 the terminal open after the command exits, so you can read the error or the
-authentication prompt. The app then opens the terminal, runs
-`globalprotect connect --portal <portal>` there, and keeps polling the status.
+authentication prompt. Both the widget and the tray app create
+`~/GP_HTML` before connecting: the GlobalProtect Linux client writes the SAML
+login page there and reports “User authentication failed” / stays on
+“Retrieving configuration...” if the directory is missing. Complete the
+login in the browser that opens, and raise the connect timeout if your SSO
+takes longer.
 
 The tray app menu also has **Clean up stale connection**, which kills a stale
 `globalprotect` process and runs `globalprotect disconnect`.
@@ -238,6 +244,11 @@ tests/test_core.py
   blocking the CLI. Wait for the connect timeout, press **Clean up stale
   connection** in the widget, or run
   `pkill -x globalprotect && globalprotect disconnect` in a terminal.
+- **Stuck on “Retrieving configuration...” / “User authentication failed”** –
+  make sure `~/GP_HTML` exists and is writable by your user (the apps create
+  it for you). Then complete the Microsoft/SSO login in the browser that
+  opens. If the login takes longer than the connect timeout, raise it in the
+  widget settings.
 - **Tray app: only one instance runs** – a lock file in the config directory
   prevents duplicate tray icons.
 

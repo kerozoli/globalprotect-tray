@@ -45,6 +45,12 @@ class OutputTests(unittest.TestCase):
     def test_parse_connecting(self) -> None:
         self.assertEqual(parse_status("GlobalProtect status: Connecting")[0], "connecting")
 
+    def test_parse_retrieving_configuration(self) -> None:
+        self.assertEqual(
+            parse_status("GlobalProtect status: Retrieving configuration...")[0],
+            "connecting",
+        )
+
     def test_parse_unknown(self) -> None:
         self.assertEqual(parse_status("something else")[0], "error")
         self.assertEqual(parse_status("")[0], "error")
@@ -209,6 +215,38 @@ class TimeoutTests(unittest.TestCase):
                     tray._on_status(True, "GlobalProtect status: Connecting")
                     tray._connecting_since = time.monotonic() - 2
                     tray._on_status(True, "GlobalProtect status: Connecting")
+                    start.assert_called_once_with("pkill", ["-x", "globalprotect"])
+                    tray._disconnect_after_cleanup()
+                    run.assert_called_once_with("disconnect", timeout_seconds=30)
+                tray.poll_timer.stop()
+
+    def test_tray_times_out_terminal_attempt(self) -> None:
+        from globalprotect_tray.tray import TrayApplication
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config_dir = Path(tmp) / "config" / "globalprotect-tray"
+            config_dir.mkdir(parents=True)
+            (config_dir / "config.json").write_text(
+                json.dumps(
+                    {
+                        "portal": "vpn.test",
+                        "connect_timeout_seconds": 1,
+                        "show_notifications": False,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env = {"XDG_CONFIG_HOME": str(Path(tmp) / "config")}
+            with mock.patch.dict(os.environ, env), mock.patch(
+                "globalprotect_tray.tray.QTimer.singleShot"
+            ):
+                tray = TrayApplication()
+                with mock.patch(
+                    "globalprotect_tray.tray.QProcess.startDetached",
+                    return_value=(True, 1),
+                ) as start, mock.patch.object(tray.gp, "run", return_value=True) as run:
+                    tray._terminal_attempt_started = time.monotonic() - 2
+                    tray._on_status(True, "GlobalProtect status: Disconnected")
                     start.assert_called_once_with("pkill", ["-x", "globalprotect"])
                     tray._disconnect_after_cleanup()
                     run.assert_called_once_with("disconnect", timeout_seconds=30)

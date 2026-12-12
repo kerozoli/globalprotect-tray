@@ -10,8 +10,10 @@ Item {
 
     required property PlasmoidItem plasmoidItem
 
-    Layout.preferredWidth: Kirigami.Units.gridUnit * 19
-    Layout.preferredHeight: content.implicitHeight + Kirigami.Units.largeSpacing * 2
+    implicitWidth: Kirigami.Units.gridUnit * 19
+    implicitHeight: content.implicitHeight + Kirigami.Units.largeSpacing * 2
+    Layout.preferredWidth: implicitWidth
+    Layout.preferredHeight: implicitHeight
 
     ColumnLayout {
         id: content
@@ -51,10 +53,12 @@ Item {
 
         PlasmaComponents.Label {
             Layout.fillWidth: true
-            text: full.plasmoidItem.statusText
-            visible: text.length > 0 && text !== full.plasmoidItem.stateLabel
+            text: full.plasmoidItem.detailText
+            visible: text.length > 0
             opacity: 0.8
             wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
         }
 
         PlasmaComponents.Label {
@@ -63,6 +67,8 @@ Item {
             visible: text.length > 0
             color: Kirigami.Theme.negativeTextColor
             wrapMode: Text.Wrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
         }
 
         RowLayout {
@@ -75,6 +81,7 @@ Item {
                 icon.name: "network-vpn"
                 enabled: !full.plasmoidItem.busy
                     && full.plasmoidItem.cleanupStage === ""
+                    && !full.plasmoidItem.connectAttemptActive
                     && full.plasmoidItem.state !== "connected"
                     && full.plasmoidItem.state !== "connecting"
                 onClicked: full.plasmoidItem.connectVpn()
