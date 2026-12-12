@@ -59,9 +59,10 @@ settings button in the popup):
   status stays on `Connecting` for this long, the widget kills the stale
   `globalprotect` process, runs `globalprotect disconnect` to reset the CLI
   state, and refreshes the status
-- **Run connect in a terminal** – for portals that need interactive SSO or a
-  password prompt; the terminal command defaults to `konsole --hold -e` so
-  the window stays open and shows errors
+- **Run connect in a terminal** – only needed for portals that prompt for a
+  username/password; SAML/SSO works without it. The terminal command defaults
+  to `konsole -e`. Adding `--hold` keeps the window open after the command,
+  but the widget then only learns the result when you close it.
 - **Tray icons** – optional per-state PNG/SVG path with a file picker for
   `connected`, `disconnected`, `connecting` and `error`; empty uses the
   bundled icon
@@ -69,9 +70,13 @@ settings button in the popup):
 When a status check reports an “already established … by the same user or
 another user” error, or the status stays on `Connecting` / `Retrieving
 configuration...`, the popup shows a **Clean up stale connection** / **Cancel
-connection attempt** button that runs the same kill-and-disconnect reset.
-Long status/error text is shortened in the popup so it cannot break the
-layout; the full text is available in the tooltip and logs.
+connection attempt** button that runs the same kill-and-disconnect reset. The
+“already established” message can also be transient while another
+`globalprotect` command (a status poll or a second connect) is running; the
+widget does not disconnect automatically in that case. Refresh after a moment
+and use the cleanup button only if the VPN is not working. Long status/error
+text is shortened in the popup so it cannot break the layout; the full text is
+available in the tooltip and logs.
 
 The widget's configuration is stored by Plasma in the applet configuration,
 not in the JSON file used by the optional tray app.
@@ -129,7 +134,7 @@ are preserved.
   "connect_timeout_seconds": 180,
   "show_notifications": true,
   "connect_in_terminal": false,
-  "terminal_command": "konsole --hold -e",
+  "terminal_command": "konsole -e",
   "icons": {
     "connected": "",
     "disconnected": "",
@@ -146,7 +151,7 @@ are preserved.
 | `connect_timeout_seconds` | Give-up time for the connect command. On timeout the process is killed and `globalprotect disconnect` is run to clear the stale CLI state. |
 | `show_notifications` | Desktop notifications on state changes. Errors are always shown. |
 | `connect_in_terminal` | Launch `connect` in a terminal so interactive SSO or password prompts work. |
-| `terminal_command` | Terminal launcher used for the above, e.g. `konsole --hold -e` or `xterm -hold -e`. Keep the hold flag so errors stay visible. |
+| `terminal_command` | Terminal launcher used for the above, e.g. `konsole -e` or `xterm -e`. A `--hold`/`-hold` flag keeps the terminal open, but then the tray learns the result only when you close it. |
 | `icons.*` | Per-state icon path. Empty means the bundled icon. |
 
 ## Dynamic icons
@@ -173,17 +178,19 @@ QT_QPA_PLATFORM=offscreen python3 tools/generate_icons.py
 
 ## Interactive authentication
 
-Some portals require SSO in a browser or a username/password prompt. Those
-prompts cannot be answered by a silent background command, so enable **Run
-connect in a terminal** (widget) or `connect_in_terminal` (tray app) and set
-the terminal command, for example `konsole --hold -e`. The hold flag keeps
-the terminal open after the command exits, so you can read the error or the
-authentication prompt. Both the widget and the tray app create
-`~/GP_HTML` before connecting: the GlobalProtect Linux client writes the SAML
-login page there and reports “User authentication failed” / stays on
-“Retrieving configuration...” if the directory is missing. Complete the
-login in the browser that opens, and raise the connect timeout if your SSO
-takes longer.
+Portals that use SAML/SSO need no terminal: the GlobalProtect client opens
+your browser with the login page and the widget/tray show the pending state
+until you finish. Enable **Run connect in a terminal** (widget) or
+`connect_in_terminal` (tray app) only when the portal prompts for a
+username/password that must be typed. The terminal command defaults to
+`konsole -e`; adding `--hold` keeps the window visible after the command but
+delays the result reaching the app until you close it.
+
+Both the widget and the tray app create `~/GP_HTML` before connecting: the
+GlobalProtect Linux client writes the SAML login page there and reports
+“User authentication failed” / stays on “Retrieving configuration...” if the
+directory is missing. Complete the login in the browser that opens, and raise
+the connect timeout if your SSO takes longer.
 
 The tray app menu also has **Clean up stale connection**, which kills a stale
 `globalprotect` process and runs `globalprotect disconnect`.
@@ -235,15 +242,16 @@ tests/test_core.py
 - **Status shows “Unknown”** – `globalprotect show --status` produced no
   recognisable state, or exited non-zero. Run it in a terminal to compare the
   output.
-- **Connect fails immediately** – enable terminal mode so authentication
-  prompts are visible. Keep a hold flag in the terminal command
-  (`konsole --hold -e`, `xterm -hold -e`) so the window does not close before
-  you can read the error.
+- **Connect fails immediately** – the popup shows the command output. For a
+  SAML portal, terminal mode is usually unnecessary and can be turned off;
+  the browser login still works. If you keep it, `konsole -e` lets the app
+  detect the result as soon as the command exits.
 - **“Unable to establish a new GlobalProtect connection … already
-  established” / connect hangs** – a stale `globalprotect connect` process is
-  blocking the CLI. Wait for the connect timeout, press **Clean up stale
-  connection** in the widget, or run
-  `pkill -x globalprotect && globalprotect disconnect` in a terminal.
+  established”** – another `globalprotect` command is running, often
+  transiently (a status poll overlapping a connect). The widget no longer
+  disconnects automatically. Press **Refresh status** after a moment. If it
+  persists and the VPN is not working, press **Clean up stale connection**, or
+  run `pkill -x globalprotect && globalprotect disconnect` in a terminal.
 - **Stuck on “Retrieving configuration...” / “User authentication failed”** –
   make sure `~/GP_HTML` exists and is writable by your user (the apps create
   it for you). Then complete the Microsoft/SSO login in the browser that

@@ -58,6 +58,10 @@ class GlobalProtect(QObject):
     def busy(self) -> bool:
         return self._process is not None
 
+    @property
+    def current_action(self) -> str:
+        return self._action if self._process is not None else ""
+
     @staticmethod
     def available() -> bool:
         return which("globalprotect") is not None

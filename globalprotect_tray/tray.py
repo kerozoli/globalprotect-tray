@@ -114,8 +114,12 @@ class TrayApplication(QObject):
         self.reset_action.setEnabled(not busy)
         self.settings_action.setEnabled(not busy)
 
-    def _start(self, action: str) -> None:
+    def _start(self, action: str, retries: int = 0) -> None:
         if self.gp.busy:
+            if self.gp.current_action == "status" and retries < 10:
+                # Let the background status poll finish instead of racing it
+                # for the CLI lock (which yields "already established").
+                QTimer.singleShot(400, lambda: self._start(action, retries + 1))
             return
 
         if action == "connect" and self._terminal_attempt_started is not None:
@@ -152,7 +156,7 @@ class TrayApplication(QObject):
             pass
 
     def _start_in_terminal(self) -> bool:
-        command = str(self.config.get("terminal_command") or "konsole --hold -e")
+        command = str(self.config.get("terminal_command") or "konsole -e")
         try:
             parts = shlex.split(command)
         except ValueError:
@@ -197,19 +201,29 @@ class TrayApplication(QObject):
             self._on_status(success, output)
             return
 
-        if not success and action == "connect" and (
-            output == "Timed out"
-            or "already established" in output.lower()
-            or "already in use" in output.lower()
-        ):
-            if output == "Timed out":
-                message = "Connect timed out. Stopped the stale attempt and reset the connection."
-            else:
-                message = "A stale GlobalProtect connection was detected. Resetting it so you can retry."
-            self._notify(message, QSystemTrayIcon.MessageIcon.Warning, force=True)
+        if not success and action == "connect" and output == "Timed out":
+            self._notify(
+                "Connect timed out. Stopped the stale attempt and reset the connection.",
+                QSystemTrayIcon.MessageIcon.Warning,
+                force=True,
+            )
             self._set_busy(True, "disconnect")
             if not self.gp.run("disconnect", timeout_seconds=30):
                 self._set_busy(False)
+            return
+
+        if not success and action == "connect" and (
+            "already established" in output.lower()
+            or "already in use" in output.lower()
+        ):
+            self._notify(
+                "Another GlobalProtect process is active. If the VPN is not working, "
+                "use 'Clean up stale connection'.",
+                QSystemTrayIcon.MessageIcon.Warning,
+                force=True,
+            )
+            self._set_busy(False)
+            QTimer.singleShot(1200, self.refresh_status)
             return
 
         self._set_busy(False)
@@ -242,11 +256,16 @@ class TrayApplication(QObject):
                 "already established" in output.lower()
                 or "already in use" in output.lower()
             )
-            if lost or stale:
+            if lost:
                 self._connecting_since = None
                 self._terminal_attempt_started = None
                 self.cleanup_stale()
                 return
+            if stale:
+                self.status_text = (
+                    "Another GlobalProtect process is active. Use "
+                    "'Clean up stale connection' if the VPN is not working."
+                )
             self._set_busy(False)
             self.tray.setIcon(icon_for_state(self.state, self.config))
             if requested:

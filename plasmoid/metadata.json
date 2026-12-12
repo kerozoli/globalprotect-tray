@@ -13,7 +13,7 @@
     "Id": "org.kde.plasma.globalprotect",
     "License": "MIT",
     "Name": "GlobalProtect",
-    "Version": "0.2.2",
+    "Version": "0.2.3",
     "Website": "https://github.com/kerozoli/globalprotect-tray"
   },
   "X-Plasma-API": "declarativeappletscript",

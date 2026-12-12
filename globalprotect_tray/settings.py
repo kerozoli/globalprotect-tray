@@ -124,7 +124,7 @@ class SettingsDialog(QDialog):
         portal_row.addRow("", self.terminal)
 
         self.terminal_command = QLineEdit(str(self._config.get("terminal_command", "")), self)
-        self.terminal_command.setPlaceholderText("konsole --hold -e")
+        self.terminal_command.setPlaceholderText("konsole -e")
         portal_row.addRow("Terminal command:", self.terminal_command)
 
         general = QGroupBox("Connection", self)
@@ -167,7 +167,7 @@ class SettingsDialog(QDialog):
     def _sync_terminal(self, enabled: bool) -> None:
         self.terminal_command.setEnabled(enabled)
         if enabled and not self.terminal_command.text().strip():
-            self.terminal_command.setText("konsole --hold -e")
+            self.terminal_command.setText("konsole -e")
 
     def _save(self) -> None:
         portal = self.portal.text().strip()

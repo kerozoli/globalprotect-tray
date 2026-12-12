@@ -24,7 +24,7 @@
     </entry>
     <entry name="terminalCommand" type="String">
       <label>Terminal launch command used when connectInTerminal is enabled</label>
-      <default>konsole --hold -e</default>
+      <default>konsole -e</default>
     </entry>
     <entry name="iconConnected" type="String">
       <label>Custom icon shown while connected (absolute path or file URL)</label>

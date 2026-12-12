@@ -77,7 +77,7 @@ KCM.SimpleKCM {
         PlasmaComponents.TextField {
             id: terminalField
             Kirigami.FormData.label: i18n("Terminal command:")
-            placeholderText: "konsole --hold -e"
+            placeholderText: "konsole -e"
             enabled: terminalCheck.checked
             Layout.fillWidth: true
         }

@@ -26,7 +26,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # connect command is launched in the configured terminal emulator instead
     # of being captured silently.
     "connect_in_terminal": False,
-    "terminal_command": "konsole --hold -e",
+    "terminal_command": "konsole -e",
     # Per-state tray icon. Empty string (or a missing file) falls back to the
     # bundled PNG for that state.
     "icons": {state: "" for state in STATES},

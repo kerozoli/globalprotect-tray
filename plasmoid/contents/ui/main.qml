@@ -182,12 +182,19 @@ PlasmoidItem {
         if (busy || cleanupStage !== "" || terminalAttemptActive) {
             return
         }
+        if (statusInFlight) {
+            // Avoid racing the status CLI for the GlobalProtect lock; a
+            // collision makes the connect command fail with "already
+            // established".
+            connectRetryTimer.start()
+            return
+        }
         lastError = ""
         terminalPending = false
         abandonedCommand = ""
 
         if (Plasmoid.configuration.connectInTerminal) {
-            const terminal = String(Plasmoid.configuration.terminalCommand || "konsole --hold -e").trim()
+            const terminal = String(Plasmoid.configuration.terminalCommand || "konsole -e").trim()
             const command = terminal + " " + connectCommand
             forgetCommand(command)
             terminalCommandInFlight = command
@@ -288,6 +295,14 @@ PlasmoidItem {
             if (cleanupStage !== "") {
                 return
             }
+            if (!ok
+                    && (terminalAttemptActive || busy)
+                    && /already (established|in use)/i.test(output)) {
+                // The daemon is busy with our own connect attempt; this is
+                // transient, not a stale connection.
+                statusText = i18n("GlobalProtect is busy; waiting…")
+                return
+            }
             if (!ok && output.length === 0) {
                 state = "error"
                 statusText = i18n("globalprotect did not report a status.")
@@ -344,9 +359,13 @@ PlasmoidItem {
         const stale = sourceName !== disconnectCommand && /already (established|in use)/i.test(output)
 
         if (stale) {
-            lastError = i18n("A stale connection was detected. Cleaning it up…")
+            // Do not disconnect automatically: the connection may actually be
+            // up or the message may come from an overlapping process. Offer
+            // the explicit cleanup button instead.
+            lastError = i18n("Another GlobalProtect process is active. Use 'Clean up stale connection' only if the VPN is not working.")
             statusText = lastError
-            startCleanup()
+            actionRefresh.interval = 2000
+            actionRefresh.start()
             return
         }
 
@@ -450,6 +469,13 @@ PlasmoidItem {
             }
             root.startCleanup()
         }
+    }
+
+    Timer {
+        id: connectRetryTimer
+        interval: 500
+        repeat: false
+        onTriggered: root.connectVpn()
     }
 
     Timer {
