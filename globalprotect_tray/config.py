@@ -22,6 +22,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "poll_interval_seconds": 15,
     "connect_timeout_seconds": 180,
     "show_notifications": True,
+    # The portal may put the client into on-demand standby at login. When
+    # enabled, the tray runs `globalprotect disconnect` as soon as that state
+    # is detected, so the session starts disconnected.
+    "disconnect_on_demand": False,
     # Interactive SSO / credential prompts need a terminal. When enabled the
     # connect command is launched in the configured terminal emulator instead
     # of being captured silently.

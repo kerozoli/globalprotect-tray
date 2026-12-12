@@ -195,6 +195,32 @@ class TimeoutTests(unittest.TestCase):
                 self.assertIn("connect connect --portal vpn.test", calls)
                 self.assertIn("disconnect disconnect", calls)
 
+    def test_tray_disconnects_on_ondemand_when_configured(self) -> None:
+        from globalprotect_tray.tray import TrayApplication
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config_dir = Path(tmp) / "config" / "globalprotect-tray"
+            config_dir.mkdir(parents=True)
+            (config_dir / "config.json").write_text(
+                json.dumps(
+                    {
+                        "portal": "vpn.test",
+                        "show_notifications": False,
+                        "disconnect_on_demand": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env = {"XDG_CONFIG_HOME": str(Path(tmp) / "config")}
+            with mock.patch.dict(os.environ, env), mock.patch(
+                "globalprotect_tray.tray.QTimer.singleShot"
+            ):
+                tray = TrayApplication()
+                with mock.patch.object(tray.gp, "run", return_value=True) as run:
+                    tray._on_status(True, "GlobalProtect status: OnDemand mode.")
+                    run.assert_called_once_with("disconnect", timeout_seconds=30)
+                tray.poll_timer.stop()
+
     def test_tray_does_not_disconnect_on_stale_connect_error(self) -> None:
         from globalprotect_tray.tray import TrayApplication
 

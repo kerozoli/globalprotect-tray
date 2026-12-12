@@ -28,6 +28,8 @@ PlasmoidItem {
     property bool statusInFlight: false
     property bool terminalPending: false
     property bool terminalAttemptActive: false
+    property bool onDemandHandled: false
+    readonly property bool disconnectOnDemand: Boolean(Plasmoid.configuration.disconnectOnDemand)
     property string lastError: ""
     property string watchdogAction: ""
     property string cleanupStage: ""
@@ -337,6 +339,17 @@ PlasmoidItem {
                 }
             } else {
                 connectingWatchdog.stop()
+            }
+            if (state === "ondemand") {
+                if (disconnectOnDemand && !onDemandHandled
+                        && !busy && !terminalAttemptActive && cleanupStage === "") {
+                    onDemandHandled = true
+                    statusText = i18n("On-demand is enabled; disconnecting as configured…")
+                    disconnectVpn()
+                    return
+                }
+            } else {
+                onDemandHandled = false
             }
             return
         }

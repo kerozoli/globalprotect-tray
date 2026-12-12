@@ -119,6 +119,14 @@ class SettingsDialog(QDialog):
         self.notifications.setChecked(bool(self._config.get("show_notifications", True)))
         portal_row.addRow("", self.notifications)
 
+        self.disconnect_ondemand = QCheckBox(
+            "Stay disconnected (disconnect automatically in on-demand mode)", self
+        )
+        self.disconnect_ondemand.setChecked(
+            bool(self._config.get("disconnect_on_demand", False))
+        )
+        portal_row.addRow("", self.disconnect_ondemand)
+
         self.terminal = QCheckBox("Run connect in a terminal (for SSO / password prompts)", self)
         self.terminal.setChecked(bool(self._config.get("connect_in_terminal", False)))
         self.terminal.toggled.connect(self._sync_terminal)
@@ -189,6 +197,7 @@ class SettingsDialog(QDialog):
         self._config["portal"] = portal
         self._config["poll_interval_seconds"] = self.interval.value()
         self._config["show_notifications"] = self.notifications.isChecked()
+        self._config["disconnect_on_demand"] = self.disconnect_ondemand.isChecked()
         self._config["connect_in_terminal"] = self.terminal.isChecked()
         self._config["terminal_command"] = terminal_command or DEFAULT_CONFIG["terminal_command"]
         self._config["icons"] = {state: row.value() for state, row in self._rows.items()}

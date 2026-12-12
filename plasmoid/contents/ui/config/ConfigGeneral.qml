@@ -14,6 +14,7 @@ KCM.SimpleKCM {
     property alias cfg_connectTimeout: connectTimeoutSpin.value
     property alias cfg_connectInTerminal: terminalCheck.checked
     property alias cfg_terminalCommand: terminalField.text
+    property alias cfg_disconnectOnDemand: disconnectOnDemandCheck.checked
     property alias cfg_iconConnected: iconConnected.text
     property alias cfg_iconDisconnected: iconDisconnected.text
     property alias cfg_iconConnecting: iconConnecting.text
@@ -81,6 +82,12 @@ KCM.SimpleKCM {
             placeholderText: "konsole -e"
             enabled: terminalCheck.checked
             Layout.fillWidth: true
+        }
+
+        PlasmaComponents.CheckBox {
+            id: disconnectOnDemandCheck
+            Kirigami.FormData.label: i18n("On-demand:")
+            text: i18n("Stay disconnected (run disconnect automatically when on-demand is enabled)")
         }
 
         Item {

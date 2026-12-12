@@ -34,6 +34,7 @@ class TrayApplication(QObject):
         self._first_status = True
         self._connecting_since: float | None = None
         self._terminal_attempt_started: float | None = None
+        self._ondemand_handled = False
 
         self.gp = GlobalProtect(self)
         self.gp.finished.connect(self._on_command_finished)
@@ -276,6 +277,18 @@ class TrayApplication(QObject):
         previous = self.state
         self.state, self.status_text = parse_status(output)
 
+        auto_disconnect_ondemand = False
+        if self.state == "ondemand":
+            if (
+                self.config.get("disconnect_on_demand")
+                and not self._ondemand_handled
+                and self._terminal_attempt_started is None
+            ):
+                self._ondemand_handled = True
+                auto_disconnect_ondemand = True
+        else:
+            self._ondemand_handled = False
+
         if self.state == "connected":
             self._terminal_attempt_started = None
             self._connecting_since = None
@@ -297,6 +310,13 @@ class TrayApplication(QObject):
 
         self._set_busy(False)
         self.tray.setIcon(icon_for_state(self.state, self.config))
+
+        if auto_disconnect_ondemand:
+            self.status_text = "On-demand is enabled; disconnecting as configured…"
+            self._set_busy(True, "disconnect")
+            if not self.gp.run("disconnect", timeout_seconds=30):
+                self._set_busy(False)
+            return
 
         first = self._first_status
         self._first_status = False

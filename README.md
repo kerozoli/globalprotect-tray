@@ -63,9 +63,12 @@ settings button in the popup):
   username/password; SAML/SSO works without it. The terminal command defaults
   to `konsole -e`. Adding `--hold` keeps the window open after the command,
   but the widget then only learns the result when you close it.
+- **Stay disconnected** – run `globalprotect disconnect` automatically
+  whenever the portal puts the client into on-demand mode, so the session
+  starts disconnected instead of in standby.
 - **Tray icons** – optional per-state PNG/SVG path with a file picker for
-  `connected`, `disconnected`, `connecting` and `error`; empty uses the
-  bundled icon
+  `connected`, `disconnected`, `connecting`, `ondemand` and `error`; empty
+  uses the bundled icon
 
 When a status check reports an “already established … by the same user or
 another user” error, or the status stays on `Connecting` / `Retrieving
@@ -133,12 +136,14 @@ are preserved.
   "poll_interval_seconds": 15,
   "connect_timeout_seconds": 180,
   "show_notifications": true,
+  "disconnect_on_demand": false,
   "connect_in_terminal": false,
   "terminal_command": "konsole -e",
   "icons": {
     "connected": "",
     "disconnected": "",
     "connecting": "",
+    "ondemand": "",
     "error": ""
   }
 }
@@ -150,7 +155,8 @@ are preserved.
 | `poll_interval_seconds` | How often the status is refreshed (minimum 5). |
 | `connect_timeout_seconds` | Give-up time for the connect command. On timeout the process is killed and `globalprotect disconnect` is run to clear the stale CLI state. |
 | `show_notifications` | Desktop notifications on state changes. Errors are always shown. |
-| `connect_in_terminal` | Launch `connect` in a terminal so interactive SSO or password prompts work. |
+| `disconnect_on_demand` | Run `globalprotect disconnect` whenever on-demand standby is detected, so the session stays disconnected. |
+| `connect_in_terminal` | Launch `connect` in a terminal. Needed only for username/password prompts; SAML/SSO works without it. |
 | `terminal_command` | Terminal launcher used for the above, e.g. `konsole -e` or `xterm -e`. A `--hold`/`-hold` flag keeps the terminal open, but then the tray learns the result only when you close it. |
 | `icons.*` | Per-state icon path. Empty means the bundled icon. |
 
@@ -176,6 +182,29 @@ Bundled icons live in `plasmoid/contents/icons/` (widget) and
 ```bash
 QT_QPA_PLATFORM=offscreen python3 tools/generate_icons.py
 ```
+
+## On-demand mode
+
+Your portal can enforce on-demand mode. In this setup the policy lives in
+`/opt/paloaltonetworks/globalprotect/pangps.xml`
+(`<on-demand>yes</on-demand>`) and the enabled user service `gpa.service`
+starts the GlobalProtect agent at login, which then reports
+`GlobalProtect status: OnDemand mode.` — idle/standby, not an error.
+
+To start in **Disconnected** instead, enable **Stay disconnected** in the
+widget settings (or `disconnect_on_demand` in the tray config). The app then
+runs `globalprotect disconnect` whenever on-demand is detected, once per
+arming. The agent keeps running, so the widget/CLI still work and you can
+connect manually.
+
+If you never want the client active, disable the agent at login instead:
+
+```bash
+systemctl --user disable --now gpa.service
+```
+
+The CLI, widget and tray then cannot query or connect until you start the
+service again (`systemctl --user start gpa.service`).
 
 ## Interactive authentication
 
@@ -258,6 +287,11 @@ tests/test_core.py
   it for you). Then complete the Microsoft/SSO login in the browser that
   opens. If the login takes longer than the connect timeout, raise it in the
   widget settings.
+- **PC starts in OnDemand mode instead of Disconnected** – the portal policy
+  pushes on-demand and `gpa.service` starts the agent at login. Enable
+  **Stay disconnected** in the widget settings (or `disconnect_on_demand` in
+  the tray config), or disable `gpa.service` if you do not need the client.
+  See [On-demand mode](#on-demand-mode).
 - **Tray app: only one instance runs** – a lock file in the config directory
   prevents duplicate tray icons.
 
