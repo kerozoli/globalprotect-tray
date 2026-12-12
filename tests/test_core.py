@@ -51,6 +51,14 @@ class OutputTests(unittest.TestCase):
             "connecting",
         )
 
+    def test_parse_on_demand(self) -> None:
+        for text in (
+            "GlobalProtect status: OnDemand mode.",
+            "GlobalProtect status: On-demand",
+            "GlobalProtect status: On demand",
+        ):
+            self.assertEqual(parse_status(text)[0], "ondemand", text)
+
     def test_parse_unknown(self) -> None:
         self.assertEqual(parse_status("something else")[0], "error")
         self.assertEqual(parse_status("")[0], "error")
@@ -91,7 +99,7 @@ class IconTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def test_bundled_icons_exist(self) -> None:
-        for state in ("connected", "disconnected", "connecting", "error"):
+        for state in ("connected", "disconnected", "connecting", "ondemand", "error"):
             self.assertTrue(bundled_icon_path(state).is_file(), state)
 
     def test_custom_png_override(self) -> None:

@@ -51,6 +51,8 @@ PlasmoidItem {
             return i18n("Disconnected")
         case "connecting":
             return i18n("Connecting")
+        case "ondemand":
+            return i18n("On-demand")
         default:
             return i18n("Unknown")
         }
@@ -90,6 +92,8 @@ PlasmoidItem {
             return resolveIcon(Plasmoid.configuration.iconDisconnected, Qt.resolvedUrl("../icons/gp-disconnected.png"))
         case "connecting":
             return resolveIcon(Plasmoid.configuration.iconConnecting, Qt.resolvedUrl("../icons/gp-connecting.png"))
+        case "ondemand":
+            return resolveIcon(Plasmoid.configuration.iconOnDemand, Qt.resolvedUrl("../icons/gp-ondemand.png"))
         default:
             return resolveIcon(Plasmoid.configuration.iconError, Qt.resolvedUrl("../icons/gp-error.png"))
         }
@@ -156,6 +160,11 @@ PlasmoidItem {
         const lowered = text.toLowerCase()
         if (lowered.indexOf("disconnected") !== -1) {
             return { state: "disconnected", text: text }
+        }
+        if (lowered.indexOf("ondemand") !== -1
+                || lowered.indexOf("on-demand") !== -1
+                || lowered.indexOf("on demand") !== -1) {
+            return { state: "ondemand", text: text }
         }
         if (lowered.indexOf("connecting") !== -1
                 || lowered.indexOf("reconnecting") !== -1

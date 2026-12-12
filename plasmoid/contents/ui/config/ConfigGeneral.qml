@@ -17,6 +17,7 @@ KCM.SimpleKCM {
     property alias cfg_iconConnected: iconConnected.text
     property alias cfg_iconDisconnected: iconDisconnected.text
     property alias cfg_iconConnecting: iconConnecting.text
+    property alias cfg_iconOnDemand: iconOnDemand.text
     property alias cfg_iconError: iconError.text
 
     function preview(custom, fallback) {
@@ -150,6 +151,24 @@ KCM.SimpleKCM {
         }
 
         RowLayout {
+            Kirigami.FormData.label: i18n("On-demand:")
+            PlasmaComponents.TextField {
+                id: iconOnDemand
+                placeholderText: i18n("Bundled icon")
+                Layout.fillWidth: true
+            }
+            PlasmaComponents.Button {
+                text: i18n("Browse…")
+                onClicked: onDemandDialog.open()
+            }
+            Kirigami.Icon {
+                source: page.preview(iconOnDemand.text, Qt.resolvedUrl("../../icons/gp-ondemand.png"))
+                Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+        }
+
+        RowLayout {
             Kirigami.FormData.label: i18n("Error / unknown:")
             PlasmaComponents.TextField {
                 id: iconError
@@ -187,6 +206,13 @@ KCM.SimpleKCM {
         title: i18n("Select icon for the connecting state")
         nameFilters: [i18n("Images (*.png *.svg *.jpg *.jpeg *.webp *.ico)"), i18n("All files (*)")]
         onAccepted: iconConnecting.text = connectingDialog.selectedFile.toString()
+    }
+
+    FileDialog {
+        id: onDemandDialog
+        title: i18n("Select icon for on-demand mode")
+        nameFilters: [i18n("Images (*.png *.svg *.jpg *.jpeg *.webp *.ico)"), i18n("All files (*)")]
+        onAccepted: iconOnDemand.text = onDemandDialog.selectedFile.toString()
     }
 
     FileDialog {

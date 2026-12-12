@@ -26,6 +26,7 @@ COLORS = {
     "connected": "#27ae60",
     "disconnected": "#8e9499",
     "connecting": "#f39c12",
+    "ondemand": "#3498db",
     "error": "#e74c3c",
 }
 
@@ -79,6 +80,11 @@ def draw_icon(state: str) -> QImage:
         painter.setBrush(color)
         for x in (22, 32, 42):
             painter.drawEllipse(QPointF(x, 37), 4, 4)
+    elif state == "ondemand":
+        pen = QPen(color, 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.drawLine(QPointF(26, 24), QPointF(26, 41))
+        painter.drawLine(QPointF(38, 24), QPointF(38, 41))
     else:  # error
         pen = QPen(color, 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)

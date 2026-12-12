@@ -161,7 +161,8 @@ every status change:
 
 - `connected`
 - `disconnected`
-- `connecting`
+- `connecting` (including `Retrieving configuration...` and `Authenticating`)
+- `ondemand` (on-demand standby, reported as `OnDemand mode.`; idle, not an error)
 - `error` (command failed or the status could not be parsed)
 
 Any value may be an absolute path or a `~` path to a **PNG**; the widget also

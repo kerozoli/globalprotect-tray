@@ -38,6 +38,10 @@
       <label>Custom icon shown while connecting (absolute path or file URL)</label>
       <default></default>
     </entry>
+    <entry name="iconOnDemand" type="String">
+      <label>Custom icon shown in on-demand standby mode (absolute path or file URL)</label>
+      <default></default>
+    </entry>
     <entry name="iconError" type="String">
       <label>Custom icon shown on error or unknown status (absolute path or file URL)</label>
       <default></default>

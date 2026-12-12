@@ -19,6 +19,7 @@ STATE_LABELS = {
     "connected": "Connected",
     "disconnected": "Disconnected",
     "connecting": "Connecting",
+    "ondemand": "On-demand",
     "error": "Unknown",
 }
 

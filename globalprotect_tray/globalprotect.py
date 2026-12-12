@@ -25,6 +25,12 @@ def parse_status(raw: str) -> tuple[str, str]:
     lowered = text.lower()
     if "disconnected" in lowered:
         return "disconnected", text
+    if (
+        "ondemand" in lowered
+        or "on-demand" in lowered
+        or "on demand" in lowered
+    ):
+        return "ondemand", text
     if any(
         word in lowered
         for word in (

@@ -12,6 +12,7 @@ THEME_FALLBACKS = {
     "connected": "network-vpn",
     "disconnected": "network-offline",
     "connecting": "network-connecting",
+    "ondemand": "network-connect",
     "error": "dialog-error",
 }
 

@@ -15,7 +15,7 @@ from typing import Any
 
 APP_NAME = "globalprotect-tray"
 
-STATES = ("connected", "disconnected", "connecting", "error")
+STATES = ("connected", "disconnected", "connecting", "ondemand", "error")
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "portal": "vpn.epam.com",
