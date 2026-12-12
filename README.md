@@ -55,11 +55,21 @@ settings button in the popup):
 - **Portal address** – passed to `globalprotect connect --portal` (default
   `vpn.epam.com`)
 - **Status poll interval** – seconds between `show --status` calls
+- **Connect timeout** – if a connect attempt lasts longer than this, or the
+  status stays on `Connecting` for this long, the widget kills the stale
+  `globalprotect` process, runs `globalprotect disconnect` to reset the CLI
+  state, and refreshes the status
 - **Run connect in a terminal** – for portals that need interactive SSO or a
-  password prompt; the terminal command defaults to `konsole -e`
+  password prompt; the terminal command defaults to `konsole --hold -e` so
+  the window stays open and shows errors
 - **Tray icons** – optional per-state PNG/SVG path with a file picker for
   `connected`, `disconnected`, `connecting` and `error`; empty uses the
   bundled icon
+
+When a status check reports an “already established … by the same user or
+another user” error, or connecting keeps hanging, the popup shows a
+**Clean up stale connection** / **Cancel connection attempt** button that
+runs the same kill-and-disconnect reset.
 
 The widget's configuration is stored by Plasma in the applet configuration,
 not in the JSON file used by the optional tray app.
@@ -117,7 +127,7 @@ are preserved.
   "connect_timeout_seconds": 180,
   "show_notifications": true,
   "connect_in_terminal": false,
-  "terminal_command": "konsole -e",
+  "terminal_command": "konsole --hold -e",
   "icons": {
     "connected": "",
     "disconnected": "",
@@ -131,10 +141,10 @@ are preserved.
 |-----|---------|
 | `portal` | Portal host passed to `globalprotect connect --portal`. |
 | `poll_interval_seconds` | How often the status is refreshed (minimum 5). |
-| `connect_timeout_seconds` | Give-up time for the connect command. |
+| `connect_timeout_seconds` | Give-up time for the connect command. On timeout the process is killed and `globalprotect disconnect` is run to clear the stale CLI state. |
 | `show_notifications` | Desktop notifications on state changes. Errors are always shown. |
 | `connect_in_terminal` | Launch `connect` in a terminal so interactive SSO or password prompts work. |
-| `terminal_command` | Terminal launcher used for the above, e.g. `konsole -e` or `xterm -e`. |
+| `terminal_command` | Terminal launcher used for the above, e.g. `konsole --hold -e` or `xterm -hold -e`. Keep the hold flag so errors stay visible. |
 | `icons.*` | Per-state icon path. Empty means the bundled icon. |
 
 ## Dynamic icons
@@ -164,9 +174,13 @@ QT_QPA_PLATFORM=offscreen python3 tools/generate_icons.py
 Some portals require SSO in a browser or a username/password prompt. Those
 prompts cannot be answered by a silent background command, so enable **Run
 connect in a terminal** (widget) or `connect_in_terminal` (tray app) and set
-the terminal command, for example `konsole -e`. The app then opens the
-terminal, runs `globalprotect connect --portal <portal>` there, and keeps
-polling the status.
+the terminal command, for example `konsole --hold -e`. The hold flag keeps
+the terminal open after the command exits, so you can read the error or the
+authentication prompt. The app then opens the terminal, runs
+`globalprotect connect --portal <portal>` there, and keeps polling the status.
+
+The tray app menu also has **Clean up stale connection**, which kills a stale
+`globalprotect` process and runs `globalprotect disconnect`.
 
 ## Development
 
@@ -216,7 +230,14 @@ tests/test_core.py
   recognisable state, or exited non-zero. Run it in a terminal to compare the
   output.
 - **Connect fails immediately** – enable terminal mode so authentication
-  prompts are visible.
+  prompts are visible. Keep a hold flag in the terminal command
+  (`konsole --hold -e`, `xterm -hold -e`) so the window does not close before
+  you can read the error.
+- **“Unable to establish a new GlobalProtect connection … already
+  established” / connect hangs** – a stale `globalprotect connect` process is
+  blocking the CLI. Wait for the connect timeout, press **Clean up stale
+  connection** in the widget, or run
+  `pkill -x globalprotect && globalprotect disconnect` in a terminal.
 - **Tray app: only one instance runs** – a lock file in the config directory
   prevents duplicate tray icons.
 

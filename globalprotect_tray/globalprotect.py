@@ -83,7 +83,7 @@ class GlobalProtect(QObject):
         process.start()
         return True
 
-    def cancel(self) -> None:
+    def cancel(self, message: str = "Cancelled") -> None:
         if self._process is None:
             return
         self._timeout.stop()
@@ -91,7 +91,7 @@ class GlobalProtect(QObject):
         self._process = None
         process.kill()
         process.waitForFinished(1000)
-        self.finished.emit(self._action, False, "Cancelled")
+        self.finished.emit(self._action, False, message)
 
     def _finish(self, success: bool, output: str) -> None:
         action = self._action
@@ -112,4 +112,4 @@ class GlobalProtect(QObject):
         self._finish(False, "Could not start 'globalprotect'. Is it installed and on PATH?")
 
     def _on_timeout(self) -> None:
-        self.cancel()
+        self.cancel("Timed out")

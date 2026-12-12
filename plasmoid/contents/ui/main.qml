@@ -10,12 +10,14 @@ PlasmoidItem {
     readonly property string safePortal: String(portal).replace(/[^A-Za-z0-9._:\/-]/g, "")
     readonly property string connectCommand: "globalprotect connect --portal " + safePortal
     readonly property string disconnectCommand: "globalprotect disconnect"
+    readonly property string killCommand: "pkill -x globalprotect"
 
     readonly property string portal: {
         const configured = String(Plasmoid.configuration.portal || "").trim()
         return configured.length > 0 ? configured : "vpn.epam.com"
     }
     readonly property int pollSeconds: Math.max(5, Number(Plasmoid.configuration.pollInterval) || 15)
+    readonly property int connectTimeoutSeconds: Math.max(15, Number(Plasmoid.configuration.connectTimeout) || 120)
 
     property string state: "unknown"
     property string statusText: i18n("Checking status…")
@@ -23,6 +25,19 @@ PlasmoidItem {
     property bool statusInFlight: false
     property bool terminalPending: false
     property string lastError: ""
+    property string watchdogAction: ""
+    property string cleanupStage: ""
+    property string abandonedCommand: ""
+    property string terminalCommandInFlight: ""
+    property var ignoredCommands: []
+
+    readonly property bool connectAttemptActive: busy && watchdogAction === "connect"
+    readonly property bool staleConnectionDetected: {
+        const text = (statusText + " " + lastError).toLowerCase()
+        return text.indexOf("already established") !== -1
+            || text.indexOf("already in use") !== -1
+            || text.indexOf("another user") !== -1
+    }
 
     readonly property string stateLabel: {
         switch (state) {
@@ -95,6 +110,19 @@ PlasmoidItem {
         executable.connectSource(command)
     }
 
+    function forgetCommand(command) {
+        const index = ignoredCommands.indexOf(command)
+        if (index !== -1) {
+            ignoredCommands.splice(index, 1)
+        }
+    }
+
+    function ignoreCommand(command) {
+        if (command.length > 0 && ignoredCommands.indexOf(command) === -1) {
+            ignoredCommands.push(command)
+        }
+    }
+
     function clean(raw) {
         const stripped = String(raw).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
         const lines = stripped.replace(/\r/g, "\n").split("\n")
@@ -134,40 +162,89 @@ PlasmoidItem {
     }
 
     function connectVpn() {
-        if (busy) {
+        if (busy || cleanupStage !== "") {
             return
         }
         lastError = ""
         terminalPending = false
+        abandonedCommand = ""
 
         if (Plasmoid.configuration.connectInTerminal) {
-            const terminal = String(Plasmoid.configuration.terminalCommand || "konsole -e").trim()
+            const terminal = String(Plasmoid.configuration.terminalCommand || "konsole --hold -e").trim()
+            const command = terminal + " globalprotect connect --portal " + safePortal
+            forgetCommand(command)
+            terminalCommandInFlight = command
             terminalPending = true
             busy = true
             statusText = i18n("Waiting for authentication…")
-            runOnce(terminal + " globalprotect connect --portal " + safePortal)
+            runOnce(command)
             busy = false
             actionRefresh.interval = 2000
             actionRefresh.start()
             return
         }
 
+        forgetCommand(connectCommand)
         busy = true
+        watchdogAction = "connect"
+        abandonedCommand = connectCommand
         statusText = i18n("Connecting…")
+        actionWatchdog.interval = connectTimeoutSeconds * 1000
         actionWatchdog.start()
         runOnce(connectCommand)
     }
 
     function disconnectVpn() {
-        if (busy) {
+        if (busy || cleanupStage !== "") {
             return
         }
         lastError = ""
         terminalPending = false
+        terminalCommandInFlight = ""
+        abandonedCommand = ""
+        forgetCommand(disconnectCommand)
         busy = true
+        watchdogAction = "disconnect"
         statusText = i18n("Disconnecting…")
+        actionWatchdog.interval = 30000
         actionWatchdog.start()
         runOnce(disconnectCommand)
+    }
+
+    function startCleanup() {
+        if (cleanupStage !== "") {
+            return
+        }
+        ignoreCommand(abandonedCommand)
+        if (terminalPending) {
+            ignoreCommand(terminalCommandInFlight)
+        }
+        abandonedCommand = ""
+        terminalPending = false
+        terminalCommandInFlight = ""
+        watchdogAction = ""
+        actionWatchdog.stop()
+        connectingWatchdog.stop()
+        cleanupStage = "kill"
+        busy = true
+        lastError = i18n("Connect timed out. Stopping the stale connect attempt…")
+        statusText = lastError
+        runOnce(killCommand)
+        cleanupStepTimer.start()
+    }
+
+    function finishCleanup() {
+        cleanupStepTimer.stop()
+        connectingWatchdog.stop()
+        cleanupStage = ""
+        abandonedCommand = ""
+        watchdogAction = ""
+        busy = false
+        state = "disconnected"
+        lastError = i18n("Connect timed out. The stale attempt was stopped and the connection was reset.")
+        statusText = i18n("Connect timed out; cleanup finished.")
+        actionRefresh.interval = 1500
+        actionRefresh.start()
     }
 
     function handleOutput(sourceName, stdout, stderr, exitCode) {
@@ -178,6 +255,9 @@ PlasmoidItem {
         if (sourceName === statusCommand) {
             statusWatchdog.stop()
             statusInFlight = false
+            if (cleanupStage !== "") {
+                return
+            }
             if (!ok && output.length === 0) {
                 state = "error"
                 statusText = i18n("globalprotect did not report a status.")
@@ -186,15 +266,54 @@ PlasmoidItem {
             const parsed = parseStatus(output)
             state = parsed.state
             statusText = parsed.text
+            if (state === "connecting") {
+                if (cleanupStage === "" && !connectingWatchdog.running) {
+                    connectingWatchdog.interval = connectTimeoutSeconds * 1000
+                    connectingWatchdog.start()
+                }
+            } else {
+                connectingWatchdog.stop()
+            }
+            return
+        }
+
+        // Output from an attempt we already abandoned (killed) is irrelevant.
+        const ignoredIndex = ignoredCommands.indexOf(sourceName)
+        if (ignoredIndex !== -1) {
+            ignoredCommands.splice(ignoredIndex, 1)
+            return
+        }
+
+        // The cleanup step timer advances the sequence on its own.
+        if (cleanupStage !== ""
+                && (sourceName === killCommand || sourceName === disconnectCommand)) {
             return
         }
 
         actionWatchdog.stop()
+        watchdogAction = ""
+        abandonedCommand = ""
         const wasTerminal = terminalPending
         terminalPending = false
+        terminalCommandInFlight = ""
         busy = false
+        const stale = sourceName !== disconnectCommand && /already (established|in use)/i.test(output)
+
+        if (stale) {
+            lastError = i18n("A stale connection was detected. Cleaning it up…")
+            statusText = lastError
+            startCleanup()
+            return
+        }
 
         if (wasTerminal) {
+            if (!ok) {
+                state = "error"
+                lastError = output.length > 0
+                    ? output
+                    : i18n("The terminal command exited with an error.")
+                statusText = lastError
+            }
             actionRefresh.interval = 2000
         } else if (ok) {
             lastError = ""
@@ -243,16 +362,49 @@ PlasmoidItem {
 
     Timer {
         id: actionWatchdog
-        interval: 180000
+        interval: 120000
         repeat: false
         onTriggered: {
             if (!root.busy) {
                 return
             }
+            if (root.watchdogAction === "connect") {
+                root.startCleanup()
+                return
+            }
             root.busy = false
-            root.lastError = i18n("The command is taking too long. Try again, or enable terminal mode for interactive authentication.")
+            root.watchdogAction = ""
+            root.lastError = i18n("Disconnect timed out.")
+            root.statusText = root.lastError
             actionRefresh.interval = 2000
             actionRefresh.start()
+        }
+    }
+
+    Timer {
+        id: cleanupStepTimer
+        interval: 1000
+        repeat: false
+        onTriggered: {
+            if (root.cleanupStage === "kill") {
+                root.cleanupStage = "disconnect"
+                root.runOnce(root.disconnectCommand)
+                cleanupStepTimer.start()
+            } else if (root.cleanupStage === "disconnect") {
+                root.finishCleanup()
+            }
+        }
+    }
+
+    Timer {
+        id: connectingWatchdog
+        interval: 120000
+        repeat: false
+        onTriggered: {
+            if (root.state !== "connecting" || root.cleanupStage !== "") {
+                return
+            }
+            root.startCleanup()
         }
     }
 

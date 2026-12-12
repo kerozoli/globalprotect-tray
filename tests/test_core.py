@@ -6,15 +6,19 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import json
+import stat
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from globalprotect_tray.config import DEFAULT_CONFIG, config_path, load_config, save_config
-from globalprotect_tray.globalprotect import clean_output, parse_status
+from globalprotect_tray.globalprotect import GlobalProtect, clean_output, parse_status
 
 try:
+    from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import QApplication
 
     from globalprotect_tray.icons import bundled_icon_path, icon_for_state
@@ -99,6 +103,116 @@ class IconTests(unittest.TestCase):
     def test_missing_override_falls_back(self) -> None:
         icon = icon_for_state("connected", {"icons": {"connected": "~/nope.png"}})
         self.assertFalse(icon.isNull())
+
+
+def _write_fake_globalprotect(directory: Path, log: Path) -> None:
+    script = directory / "globalprotect"
+    script.write_text(
+        "#!/usr/bin/env bash\n"
+        f'echo "$1 $*" >> "{log}"\n'
+        'case "$1" in\n'
+        '  show) echo "GlobalProtect status: Disconnected" ;;\n'
+        "  connect) sleep 30 ;;\n"
+        '  disconnect) echo "reset" ;;\n'
+        "esac\n",
+        encoding="utf-8",
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+
+
+@unittest.skipUnless(HAVE_QT, "PySide6 is required")
+class TimeoutTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_command_timeout_kills_process(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            _write_fake_globalprotect(tmp_path, tmp_path / "calls.log")
+            env = {"PATH": f"{tmp}:{os.environ.get('PATH', '')}"}
+            with mock.patch.dict(os.environ, env):
+                gp = GlobalProtect()
+                results = []
+                loop = QEventLoop()
+                gp.finished.connect(
+                    lambda action, ok, out: (results.append((action, ok, out)), loop.quit())
+                )
+                self.assertTrue(gp.run("connect", portal="vpn.test", timeout_seconds=1))
+                QTimer.singleShot(5000, loop.quit)
+                loop.exec()
+                self.assertEqual(results, [("connect", False, "Timed out")])
+                self.assertFalse(gp.busy)
+
+    def test_tray_resets_connection_after_timeout(self) -> None:
+        from globalprotect_tray.tray import TrayApplication
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            log = tmp_path / "calls.log"
+            _write_fake_globalprotect(tmp_path, log)
+            config_dir = tmp_path / "config" / "globalprotect-tray"
+            config_dir.mkdir(parents=True)
+            (config_dir / "config.json").write_text(
+                json.dumps(
+                    {
+                        "portal": "vpn.test",
+                        "poll_interval_seconds": 5,
+                        "connect_timeout_seconds": 1,
+                        "show_notifications": False,
+                        "connect_in_terminal": False,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env = {
+                "PATH": f"{tmp}:{os.environ.get('PATH', '')}",
+                "XDG_CONFIG_HOME": str(tmp_path / "config"),
+            }
+            with mock.patch.dict(os.environ, env):
+                tray = TrayApplication()
+                tray._start("connect")
+                loop = QEventLoop()
+                QTimer.singleShot(5000, loop.quit)
+                loop.exec()
+                calls = log.read_text(encoding="utf-8") if log.exists() else ""
+                tray.poll_timer.stop()
+                tray.gp.cancel()
+                self.assertIn("connect connect --portal vpn.test", calls)
+                self.assertIn("disconnect disconnect", calls)
+
+    def test_tray_cleans_stuck_connecting_status(self) -> None:
+        from globalprotect_tray.tray import TrayApplication
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config_dir = Path(tmp) / "config" / "globalprotect-tray"
+            config_dir.mkdir(parents=True)
+            (config_dir / "config.json").write_text(
+                json.dumps(
+                    {
+                        "portal": "vpn.test",
+                        "connect_timeout_seconds": 1,
+                        "show_notifications": False,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env = {"XDG_CONFIG_HOME": str(Path(tmp) / "config")}
+            with mock.patch.dict(os.environ, env), mock.patch(
+                "globalprotect_tray.tray.QTimer.singleShot"
+            ):
+                tray = TrayApplication()
+                with mock.patch(
+                    "globalprotect_tray.tray.QProcess.startDetached",
+                    return_value=(True, 1),
+                ) as start, mock.patch.object(tray.gp, "run", return_value=True) as run:
+                    tray._on_status(True, "GlobalProtect status: Connecting")
+                    tray._connecting_since = time.monotonic() - 2
+                    tray._on_status(True, "GlobalProtect status: Connecting")
+                    start.assert_called_once_with("pkill", ["-x", "globalprotect"])
+                    tray._disconnect_after_cleanup()
+                    run.assert_called_once_with("disconnect", timeout_seconds=30)
+                tray.poll_timer.stop()
 
 
 if __name__ == "__main__":

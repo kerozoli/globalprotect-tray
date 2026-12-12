@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+import time
 
 from PySide6.QtCore import QObject, QProcess, QTimer
 from PySide6.QtGui import QAction
@@ -29,6 +30,7 @@ class TrayApplication(QObject):
         self.status_text = "Checking status…"
         self._user_requested_status = False
         self._first_status = True
+        self._connecting_since: float | None = None
 
         self.gp = GlobalProtect(self)
         self.gp.finished.connect(self._on_command_finished)
@@ -48,6 +50,8 @@ class TrayApplication(QObject):
         self.disconnect_action.triggered.connect(lambda: self._start("disconnect"))
         self.refresh_action = QAction("Refresh status", self.menu)
         self.refresh_action.triggered.connect(lambda: self.refresh_status(user_requested=True))
+        self.reset_action = QAction("Clean up stale connection", self.menu)
+        self.reset_action.triggered.connect(self.cleanup_stale)
         self.settings_action = QAction("Settings…", self.menu)
         self.settings_action.triggered.connect(self.open_settings)
         self.quit_action = QAction("Quit", self.menu)
@@ -59,6 +63,7 @@ class TrayApplication(QObject):
         self.menu.addAction(self.connect_action)
         self.menu.addAction(self.disconnect_action)
         self.menu.addAction(self.refresh_action)
+        self.menu.addAction(self.reset_action)
         self.menu.addSeparator()
         self.menu.addAction(self.settings_action)
         self.menu.addAction(self.quit_action)
@@ -99,6 +104,7 @@ class TrayApplication(QObject):
         self.connect_action.setEnabled(not busy and self.state not in ("connected", "connecting"))
         self.disconnect_action.setEnabled(not busy and self.state in ("connected", "connecting"))
         self.refresh_action.setEnabled(not busy)
+        self.reset_action.setEnabled(not busy)
         self.settings_action.setEnabled(not busy)
 
     def _start(self, action: str) -> None:
@@ -118,7 +124,7 @@ class TrayApplication(QObject):
         self.gp.run(action, portal=str(self.config["portal"]), timeout_seconds=timeout)
 
     def _start_in_terminal(self) -> bool:
-        command = str(self.config.get("terminal_command") or "konsole -e")
+        command = str(self.config.get("terminal_command") or "konsole --hold -e")
         try:
             parts = shlex.split(command)
         except ValueError:
@@ -161,6 +167,21 @@ class TrayApplication(QObject):
             self._on_status(success, output)
             return
 
+        if not success and action == "connect" and (
+            output == "Timed out"
+            or "already established" in output.lower()
+            or "already in use" in output.lower()
+        ):
+            if output == "Timed out":
+                message = "Connect timed out. Stopped the stale attempt and reset the connection."
+            else:
+                message = "A stale GlobalProtect connection was detected. Resetting it so you can retry."
+            self._notify(message, QSystemTrayIcon.MessageIcon.Warning, force=True)
+            self._set_busy(True, "disconnect")
+            if not self.gp.run("disconnect", timeout_seconds=30):
+                self._set_busy(False)
+            return
+
         self._set_busy(False)
         if success:
             self._notify(
@@ -195,6 +216,18 @@ class TrayApplication(QObject):
 
         first = self._first_status
         self._first_status = False
+        if self.state != "connecting":
+            self._connecting_since = None
+        else:
+            now = time.monotonic()
+            if self._connecting_since is None:
+                self._connecting_since = now
+            elif now - self._connecting_since > int(
+                self.config.get("connect_timeout_seconds", 180)
+            ):
+                self._connecting_since = None
+                self.cleanup_stale()
+                return
         if not first and self.state != previous and self.config.get("show_notifications", True):
             self._notify(
                 f"VPN is now {STATE_LABELS.get(self.state, 'unknown').lower()}.",
@@ -210,6 +243,31 @@ class TrayApplication(QObject):
         if not force and not self.config.get("show_notifications", True):
             return
         self.tray.showMessage("GlobalProtect", message, icon, 5000)
+
+    def cleanup_stale(self) -> None:
+        if self.gp.busy:
+            return
+        self._connecting_since = None
+        self._set_busy(True, "disconnect")
+        started, _pid = QProcess.startDetached("pkill", ["-x", "globalprotect"])
+        if not started:
+            self._notify(
+                "Could not run pkill. Try 'globalprotect disconnect' manually.",
+                QSystemTrayIcon.MessageIcon.Warning,
+                force=True,
+            )
+            self._set_busy(False)
+            return
+        QTimer.singleShot(800, self._disconnect_after_cleanup)
+
+    def _disconnect_after_cleanup(self) -> None:
+        self._notify(
+            "Stale process removed. Resetting the connection…",
+            QSystemTrayIcon.MessageIcon.Information,
+            force=True,
+        )
+        if not self.gp.run("disconnect", timeout_seconds=30):
+            self._set_busy(False)
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:

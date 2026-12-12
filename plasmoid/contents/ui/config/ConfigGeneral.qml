@@ -11,6 +11,7 @@ KCM.SimpleKCM {
 
     property alias cfg_portal: portalField.text
     property alias cfg_pollInterval: intervalSpin.value
+    property alias cfg_connectTimeout: connectTimeoutSpin.value
     property alias cfg_connectInTerminal: terminalCheck.checked
     property alias cfg_terminalCommand: terminalField.text
     property alias cfg_iconConnected: iconConnected.text
@@ -49,6 +50,24 @@ KCM.SimpleKCM {
             textFromValue: (value, locale) => i18np("%1 second", "%1 seconds", value)
         }
 
+        PlasmaComponents.SpinBox {
+            id: connectTimeoutSpin
+            Kirigami.FormData.label: i18n("Connect timeout:")
+            from: 15
+            to: 900
+            stepSize: 15
+            textFromValue: (value, locale) => i18np("%1 second", "%1 seconds", value)
+        }
+
+        PlasmaComponents.Label {
+            text: i18n("If a connect attempt or the Connecting status lasts longer than this, the widget kills the stale globalprotect process and resets the connection.")
+            font: Kirigami.Theme.smallFont
+            opacity: 0.8
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 25
+        }
+
         PlasmaComponents.CheckBox {
             id: terminalCheck
             Kirigami.FormData.label: i18n("Authentication:")
@@ -58,7 +77,7 @@ KCM.SimpleKCM {
         PlasmaComponents.TextField {
             id: terminalField
             Kirigami.FormData.label: i18n("Terminal command:")
-            placeholderText: "konsole -e"
+            placeholderText: "konsole --hold -e"
             enabled: terminalCheck.checked
             Layout.fillWidth: true
         }

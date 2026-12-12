@@ -74,6 +74,7 @@ Item {
                 text: i18n("Connect")
                 icon.name: "network-vpn"
                 enabled: !full.plasmoidItem.busy
+                    && full.plasmoidItem.cleanupStage === ""
                     && full.plasmoidItem.state !== "connected"
                     && full.plasmoidItem.state !== "connecting"
                 onClicked: full.plasmoidItem.connectVpn()
@@ -84,10 +85,27 @@ Item {
                 text: i18n("Disconnect")
                 icon.name: "network-disconnect"
                 enabled: !full.plasmoidItem.busy
+                    && full.plasmoidItem.cleanupStage === ""
                     && (full.plasmoidItem.state === "connected"
                         || full.plasmoidItem.state === "connecting")
                 onClicked: full.plasmoidItem.disconnectVpn()
             }
+        }
+
+        PlasmaComponents.Button {
+            Layout.fillWidth: true
+            text: full.plasmoidItem.staleConnectionDetected && !full.plasmoidItem.connectAttemptActive
+                ? i18n("Clean up stale connection")
+                : i18n("Cancel connection attempt")
+            icon.name: full.plasmoidItem.staleConnectionDetected
+                ? "edit-clear-history"
+                : "process-stop"
+            visible: full.plasmoidItem.connectAttemptActive
+                || full.plasmoidItem.state === "connecting"
+                || full.plasmoidItem.cleanupStage !== ""
+                || full.plasmoidItem.staleConnectionDetected
+            enabled: full.plasmoidItem.cleanupStage === ""
+            onClicked: full.plasmoidItem.startCleanup()
         }
 
         RowLayout {
