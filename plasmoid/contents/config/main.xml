@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+
+  <group name="General">
+    <entry name="portal" type="String">
+      <label>GlobalProtect portal address passed to connect --portal</label>
+      <default>vpn.epam.com</default>
+    </entry>
+    <entry name="pollInterval" type="Int">
+      <label>Status poll interval in seconds</label>
+      <default>15</default>
+    </entry>
+    <entry name="connectInTerminal" type="Bool">
+      <label>Run connect in a terminal so interactive authentication prompts work</label>
+      <default>false</default>
+    </entry>
+    <entry name="terminalCommand" type="String">
+      <label>Terminal launch command used when connectInTerminal is enabled</label>
+      <default>konsole -e</default>
+    </entry>
+    <entry name="iconConnected" type="String">
+      <label>Custom icon shown while connected (absolute path or file URL)</label>
+      <default></default>
+    </entry>
+    <entry name="iconDisconnected" type="String">
+      <label>Custom icon shown while disconnected (absolute path or file URL)</label>
+      <default></default>
+    </entry>
+    <entry name="iconConnecting" type="String">
+      <label>Custom icon shown while connecting (absolute path or file URL)</label>
+      <default></default>
+    </entry>
+    <entry name="iconError" type="String">
+      <label>Custom icon shown on error or unknown status (absolute path or file URL)</label>
+      <default></default>
+    </entry>
+  </group>
+</kcfg>

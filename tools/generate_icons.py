@@ -16,7 +16,10 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT_DIR = ROOT / "globalprotect_tray" / "assets"
+OUT_DIRS = [
+    ROOT / "globalprotect_tray" / "assets",
+    ROOT / "plasmoid" / "contents" / "icons",
+]
 SIZE = 64
 
 COLORS = {
@@ -90,13 +93,14 @@ def draw_icon(state: str) -> QImage:
 
 def main() -> int:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for state in COLORS:
-        path = OUT_DIR / f"gp-{state}.png"
-        if not draw_icon(state).save(str(path), "PNG"):
-            print(f"failed to write {path}", file=sys.stderr)
-            return 1
-        print(f"wrote {path.relative_to(ROOT)}")
+    for out_dir in OUT_DIRS:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for state in COLORS:
+            path = out_dir / f"gp-{state}.png"
+            if not draw_icon(state).save(str(path), "PNG"):
+                print(f"failed to write {path}", file=sys.stderr)
+                return 1
+            print(f"wrote {path.relative_to(ROOT)}")
     return 0
 
 
