@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=GlobalProtect Tray
+GenericName=GlobalProtect VPN
+Comment=Control the GlobalProtect VPN from the system tray
+Exec=globalprotect-tray
+Icon=network-vpn
+Terminal=false
+Categories=Network;Utility;
+Keywords=vpn;globalprotect;pan;network;
+StartupNotify=false

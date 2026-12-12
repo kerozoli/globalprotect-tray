@@ -1,0 +1,237 @@
+"""The system tray application."""
+
+from __future__ import annotations
+
+import shlex
+
+from PySide6.QtCore import QObject, QProcess, QTimer
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QMenu, QSystemTrayIcon
+
+from .config import load_config
+from .globalprotect import GlobalProtect, parse_status
+from .icons import icon_for_state
+from .settings import SettingsDialog
+
+STATE_LABELS = {
+    "connected": "Connected",
+    "disconnected": "Disconnected",
+    "connecting": "Connecting",
+    "error": "Unknown",
+}
+
+
+class TrayApplication(QObject):
+    def __init__(self) -> None:
+        super().__init__()
+        self.config = load_config()
+        self.state = "error"
+        self.status_text = "Checking status…"
+        self._user_requested_status = False
+        self._first_status = True
+
+        self.gp = GlobalProtect(self)
+        self.gp.finished.connect(self._on_command_finished)
+
+        self.tray = QSystemTrayIcon(self)
+        self.tray.setToolTip("GlobalProtect")
+
+        self.menu = QMenu()
+        self.status_action = QAction("Status: checking…", self.menu)
+        self.status_action.setEnabled(False)
+        self.portal_action = QAction("", self.menu)
+        self.portal_action.setEnabled(False)
+
+        self.connect_action = QAction("Connect", self.menu)
+        self.connect_action.triggered.connect(lambda: self._start("connect"))
+        self.disconnect_action = QAction("Disconnect", self.menu)
+        self.disconnect_action.triggered.connect(lambda: self._start("disconnect"))
+        self.refresh_action = QAction("Refresh status", self.menu)
+        self.refresh_action.triggered.connect(lambda: self.refresh_status(user_requested=True))
+        self.settings_action = QAction("Settings…", self.menu)
+        self.settings_action.triggered.connect(self.open_settings)
+        self.quit_action = QAction("Quit", self.menu)
+        self.quit_action.triggered.connect(self.quit)
+
+        self.menu.addAction(self.status_action)
+        self.menu.addAction(self.portal_action)
+        self.menu.addSeparator()
+        self.menu.addAction(self.connect_action)
+        self.menu.addAction(self.disconnect_action)
+        self.menu.addAction(self.refresh_action)
+        self.menu.addSeparator()
+        self.menu.addAction(self.settings_action)
+        self.menu.addAction(self.quit_action)
+
+        self.tray.setContextMenu(self.menu)
+        self.tray.activated.connect(self._on_activated)
+
+        self.poll_timer = QTimer(self)
+        self.poll_timer.timeout.connect(self.refresh_status)
+
+        self._apply_config()
+        self.tray.show()
+        QTimer.singleShot(0, self.refresh_status)
+
+    def _apply_config(self) -> None:
+        self.tray.setIcon(icon_for_state(self.state, self.config))
+        self.portal_action.setText(f"Portal: {self.config['portal']}")
+        self._update_status_action()
+        interval = max(5, int(self.config.get("poll_interval_seconds", 15)))
+        self.poll_timer.start(interval * 1000)
+
+    def _update_status_action(self) -> None:
+        label = STATE_LABELS.get(self.state, "Unknown")
+        self.status_action.setText(f"Status: {label}")
+        details = self.status_text if self.status_text and self.status_text != label else ""
+        self.status_action.setToolTip(details)
+        self.tray.setToolTip(f"GlobalProtect: {label}\nPortal: {self.config['portal']}")
+
+    def _set_busy(self, busy: bool, action: str = "") -> None:
+        if busy and action:
+            label = "Connecting…" if action == "connect" else "Disconnecting…"
+            if action == "status":
+                label = "Checking status…"
+            self.status_action.setText(f"Status: {label}")
+        else:
+            self._update_status_action()
+
+        self.connect_action.setEnabled(not busy and self.state not in ("connected", "connecting"))
+        self.disconnect_action.setEnabled(not busy and self.state in ("connected", "connecting"))
+        self.refresh_action.setEnabled(not busy)
+        self.settings_action.setEnabled(not busy)
+
+    def _start(self, action: str) -> None:
+        if self.gp.busy:
+            return
+
+        if action == "connect" and self.config.get("connect_in_terminal"):
+            if self._start_in_terminal():
+                return
+
+        timeout = (
+            int(self.config.get("connect_timeout_seconds", 180))
+            if action == "connect"
+            else 60
+        )
+        self._set_busy(True, action)
+        self.gp.run(action, portal=str(self.config["portal"]), timeout_seconds=timeout)
+
+    def _start_in_terminal(self) -> bool:
+        command = str(self.config.get("terminal_command") or "konsole -e")
+        try:
+            parts = shlex.split(command)
+        except ValueError:
+            parts = []
+        if not parts:
+            return False
+
+        args = parts[1:] + ["globalprotect", "connect", "--portal", str(self.config["portal"])]
+        started, _pid = QProcess.startDetached(parts[0], args)
+        if not started:
+            self._notify(
+                f"Could not start terminal: {parts[0]}",
+                QSystemTrayIcon.MessageIcon.Warning,
+                force=True,
+            )
+            return False
+
+        self._set_busy(True, "connect")
+        self._notify(
+            "Connect started in a terminal. Complete authentication there.",
+            QSystemTrayIcon.MessageIcon.Information,
+        )
+        QTimer.singleShot(1500, self._end_terminal_wait)
+        return True
+
+    def _end_terminal_wait(self) -> None:
+        self._set_busy(False)
+        self.refresh_status()
+
+    def refresh_status(self, user_requested: bool = False) -> None:
+        if self.gp.busy:
+            return
+        self._user_requested_status = user_requested
+        if user_requested:
+            self._set_busy(True, "status")
+        self.gp.run("status", timeout_seconds=30)
+
+    def _on_command_finished(self, action: str, success: bool, output: str) -> None:
+        if action == "status":
+            self._on_status(success, output)
+            return
+
+        self._set_busy(False)
+        if success:
+            self._notify(
+                "Connected." if action == "connect" else "Disconnected.",
+                QSystemTrayIcon.MessageIcon.Information,
+            )
+        else:
+            self._notify(
+                output or f"Command '{action}' failed.",
+                QSystemTrayIcon.MessageIcon.Warning,
+                force=True,
+            )
+        QTimer.singleShot(1200, self.refresh_status)
+
+    def _on_status(self, success: bool, output: str) -> None:
+        requested = self._user_requested_status
+        self._user_requested_status = False
+
+        if not success:
+            self.state = "error"
+            self.status_text = output or "globalprotect did not report a status."
+            self._set_busy(False)
+            self.tray.setIcon(icon_for_state(self.state, self.config))
+            if requested:
+                self._notify(self.status_text, QSystemTrayIcon.MessageIcon.Warning, force=True)
+            return
+
+        previous = self.state
+        self.state, self.status_text = parse_status(output)
+        self._set_busy(False)
+        self.tray.setIcon(icon_for_state(self.state, self.config))
+
+        first = self._first_status
+        self._first_status = False
+        if not first and self.state != previous and self.config.get("show_notifications", True):
+            self._notify(
+                f"VPN is now {STATE_LABELS.get(self.state, 'unknown').lower()}.",
+                QSystemTrayIcon.MessageIcon.Information,
+            )
+
+    def _notify(
+        self,
+        message: str,
+        icon: QSystemTrayIcon.MessageIcon,
+        force: bool = False,
+    ) -> None:
+        if not force and not self.config.get("show_notifications", True):
+            return
+        self.tray.showMessage("GlobalProtect", message, icon, 5000)
+
+    def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self.refresh_status(user_requested=True)
+
+    def open_settings(self) -> None:
+        dialog = SettingsDialog(self.config)
+        if dialog.exec() != SettingsDialog.DialogCode.Accepted:
+            return
+        self.config = load_config()
+        self._apply_config()
+        self.refresh_status()
+
+    def quit(self) -> None:
+        try:
+            self.gp.finished.disconnect(self._on_command_finished)
+        except (RuntimeError, TypeError):
+            pass
+        self.gp.cancel()
+        self.poll_timer.stop()
+        self.tray.hide()
+        self.menu.deleteLater()
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.quit()

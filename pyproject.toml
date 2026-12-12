@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "globalprotect-tray"
+version = "0.1.0"
+description = "KDE/Plasma system tray controller for the GlobalProtect Linux command line client"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "kerozoli" }]
+keywords = ["globalprotect", "vpn", "kde", "plasma", "tray", "qt"]
+classifiers = [
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Networking",
+]
+dependencies = ["PySide6>=6.4"]
+
+[project.urls]
+Homepage = "https://github.com/kerozoli/globalprotect-tray"
+
+[project.gui-scripts]
+globalprotect-tray = "globalprotect_tray.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["globalprotect_tray*"]
+
+[tool.setuptools.package-data]
+globalprotect_tray = ["assets/*.png"]
